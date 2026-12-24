@@ -66,6 +66,10 @@ export function Overlay({
   const [activeId, setActiveId] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(!!startCollapsed);
+  // Once the viewer has shrunk Poke to the launcher at least once, the
+  // expanded toolbar stays anchored to that same corner instead of jumping
+  // back to the centred pill.
+  const [launcherMode, setLauncherMode] = useState(!!startCollapsed);
   const [hoverRect, setHoverRect] = useState<DOMRect | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
 
@@ -359,7 +363,7 @@ export function Overlay({
         </button>
       ) : (
         <div
-          class={`poke-toolbar${startCollapsed ? " poke-toolbar--corner" : ""}`}
+          class={`poke-toolbar${launcherMode ? " poke-toolbar--corner" : ""}`}
           onClick={(e) => e.stopPropagation()}
         >
           <button
@@ -406,6 +410,7 @@ export function Overlay({
               setDraft(null);
               setActiveId(null);
               setSidebarOpen(false);
+              setLauncherMode(true);
               setCollapsed(true);
             }}
           >

@@ -161,8 +161,8 @@ By default the overlay shows its toolbar pill as soon as it mounts. Pass
 `startCollapsed: true` to start as a small circular launcher button in the
 bottom-right corner (with a badge for open comments on the page) instead —
 the way the Next.js and TanStack dev indicators sit. Clicking it expands the
-toolbar; a collapse button in the toolbar, finishing a comment, or closing a
-thread shrinks back to the launcher. Pins stay visible either way.
+toolbar; the toolbar's collapse button shrinks back to the launcher, as does
+closing a thread or the sidebar. Pins stay visible either way.
 
 ## `createPoke` reference
 

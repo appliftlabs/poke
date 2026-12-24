@@ -119,6 +119,15 @@ export function createPokeHandler(rawConfig: PokeServerConfig): PokeHandlerResul
     return { user: clean, authenticated: false };
   }
 
+  /** resolveWriteUser, as a route guard: the error response, or the user. */
+  async function requireWriteUser(
+    req: Request,
+  ): Promise<{ user: PokeUser | null } | { error: Response }> {
+    const writeUser = await resolveWriteUser(req);
+    if (writeUser && "error" in writeUser) return { error: writeUser.error };
+    return { user: writeUser };
+  }
+
   async function readJson(req: Request): Promise<unknown> {
     const len = req.headers.get("content-length");
     if (len && Number(len) > config.maxBodyBytes) {
@@ -296,8 +305,8 @@ export function createPokeHandler(rawConfig: PokeServerConfig): PokeHandlerResul
 
       // PATCH .../threads/:id   { status }
       if (req.method === "PATCH" && last(2) === "threads") {
-        const writeUser = await resolveWriteUser(req);
-        if (writeUser && "error" in writeUser) return writeUser.error;
+        const write = await requireWriteUser(req);
+        if ("error" in write) return write.error;
 
         const threadId = decodeURIComponent(last(1)!);
         const row = await db.getThreadRow(config.database, config.project, threadId);
@@ -314,14 +323,18 @@ export function createPokeHandler(rawConfig: PokeServerConfig): PokeHandlerResul
 
       // PATCH .../messages/:id   { body }
       if (req.method === "PATCH" && last(2) === "messages") {
-        const writeUser = await resolveWriteUser(req);
-        if (writeUser && "error" in writeUser) return writeUser.error;
+        const write = await requireWriteUser(req);
+        if ("error" in write) return write.error;
 
         const messageId = decodeURIComponent(last(1)!);
-        const existing = await db.getMessage(config.database, messageId);
+        const existing = await db.getMessage(
+          config.database,
+          config.project,
+          messageId,
+        );
         if (!existing) return json(404, { error: "message not found" }, headers);
         // Signed-in users may only edit their own words.
-        if (writeUser && writeUser.id !== existing.author.id) {
+        if (write.user && write.user.id !== existing.author.id) {
           return json(403, { error: "forbidden" }, headers);
         }
 
@@ -338,15 +351,15 @@ export function createPokeHandler(rawConfig: PokeServerConfig): PokeHandlerResul
 
       // DELETE .../threads/:id
       if (req.method === "DELETE" && last(2) === "threads") {
-        const writeUser = await resolveWriteUser(req);
-        if (writeUser && "error" in writeUser) return writeUser.error;
+        const write = await requireWriteUser(req);
+        if ("error" in write) return write.error;
 
         const threadId = decodeURIComponent(last(1)!);
         const row = await db.getThreadRow(config.database, config.project, threadId);
         if (!row) return json(404, { error: "thread not found" }, headers);
         // Signed-in users may only delete threads they started (the UI only
         // offers delete to the author; the API now enforces the same rule).
-        if (writeUser && writeUser.id !== row.author.id) {
+        if (write.user && write.user.id !== row.author.id) {
           return json(403, { error: "forbidden" }, headers);
         }
         await db.deleteThread(config.database, threadId);
