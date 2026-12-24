@@ -88,8 +88,15 @@ export const CSS = /* css */ `
     background: #ffffff;
     color: #1f2933;
     box-shadow: 0 6px 24px rgba(15, 23, 42, 0.16);
-    cursor: pointer;
+    cursor: grab;
     pointer-events: auto;
+    /* Dragging the launcher must not scroll the page underneath it. */
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .poke-launcher:active {
+    cursor: grabbing;
   }
   .poke-launcher:hover {
     background: #f8fafc;

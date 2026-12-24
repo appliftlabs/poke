@@ -35,6 +35,37 @@ type Draft = {
   point: { x: number; y: number };
 };
 
+const LAUNCHER_POSITION_KEY = "poke:launcher-position";
+const LAUNCHER_SIZE = 40;
+
+interface LauncherPosition {
+  x: number;
+  y: number;
+}
+
+function readLauncherPosition(): LauncherPosition | null {
+  try {
+    const raw = window.localStorage.getItem(LAUNCHER_POSITION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<LauncherPosition>;
+    return typeof parsed.x === "number" && typeof parsed.y === "number"
+      ? { x: parsed.x, y: parsed.y }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function clampLauncher(p: LauncherPosition): LauncherPosition {
+  return {
+    x: Math.min(Math.max(p.x, 0), Math.max(window.innerWidth - LAUNCHER_SIZE, 0)),
+    y: Math.min(
+      Math.max(p.y, 0),
+      Math.max(window.innerHeight - LAUNCHER_SIZE, 0),
+    ),
+  };
+}
+
 /** Point in *viewport* coords for a thread, or null if we can't place it. */
 function pinViewportPoint(thread: PokeThread): { x: number; y: number } | null {
   const { element } = resolveAnchor(thread.anchor);
@@ -66,6 +97,18 @@ export function Overlay({
   const [activeId, setActiveId] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(!!startCollapsed);
+  const [launcherPos, setLauncherPos] = useState<LauncherPosition | null>(() =>
+    readLauncherPosition(),
+  );
+  const dragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    originX: number;
+    originY: number;
+    moved: boolean;
+  } | null>(null);
+  const justDraggedRef = useRef(false);
   // Once the viewer has shrunk Poke to the launcher at least once, the
   // expanded toolbar stays anchored to that same corner instead of jumping
   // back to the centred pill.
@@ -73,9 +116,16 @@ export function Overlay({
   const [hoverRect, setHoverRect] = useState<DOMRect | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
 
+  // The browser-local identity only counts while it is still the store's
+  // user. Once the host app supplies a real user in real time (setUser —
+  // the app may not have known who was signed in when Poke initialised),
+  // the local identity and its name prompt step aside.
+  const effectiveIdentity =
+    identity && store.user.id === identity.id ? identity : null;
+
   // Name gate: when an unnamed viewer submits, stash the action and show the
   // name prompt; run the action once they've picked a name.
-  const needsName = !!identity && !identity.isNamed;
+  const needsName = !!effectiveIdentity && !effectiveIdentity.isNamed;
   const [pendingAction, setPendingAction] = useState<(() => void) | null>(null);
   const [editingName, setEditingName] = useState(false);
 
@@ -85,13 +135,24 @@ export function Overlay({
   };
 
   const saveName = (name: string) => {
-    identity?.setName(name);
-    store.setUser(identity!.user);
+    effectiveIdentity?.setName(name);
+    if (effectiveIdentity) store.setUser(effectiveIdentity.user);
     setEditingName(false);
     const next = pendingAction;
     setPendingAction(null);
     next?.();
   };
+
+  // A host-supplied user arriving while the name prompt is open makes the
+  // prompt pointless: close it and run whatever it was gating, now
+  // attributed to that user.
+  useEffect(() => {
+    if (effectiveIdentity || (!pendingAction && !editingName)) return;
+    const next = pendingAction;
+    setPendingAction(null);
+    setEditingName(false);
+    next?.();
+  }, [effectiveIdentity, pendingAction, editingName]);
 
   // Re-render on scroll/resize so pins track the elements they're anchored to.
   useEffect(() => {
@@ -166,6 +227,104 @@ export function Overlay({
     !sidebarOpen &&
     !pendingAction &&
     !editingName;
+
+  const clampedLauncherPos = launcherPos ? clampLauncher(launcherPos) : null;
+
+  // Dragging the launcher repositions it; a plain click (no real movement)
+  // still expands the toolbar. The dropped spot persists in this browser
+  // until the launcher is dragged again.
+  const onLauncherPointerDown = (e: PointerEvent) => {
+    const el = e.currentTarget as HTMLElement;
+    const rect = el.getBoundingClientRect();
+    dragRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      originX: rect.left,
+      originY: rect.top,
+      moved: false,
+    };
+    try {
+      el.setPointerCapture(e.pointerId);
+    } catch {
+      /* not a real pointer (tests) — dragging still works via bubbling */
+    }
+  };
+
+  const onLauncherPointerMove = (e: PointerEvent) => {
+    const drag = dragRef.current;
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    const dx = e.clientX - drag.startX;
+    const dy = e.clientY - drag.startY;
+    if (!drag.moved && Math.hypot(dx, dy) < 4) return;
+    drag.moved = true;
+    setLauncherPos(
+      clampLauncher({ x: drag.originX + dx, y: drag.originY + dy }),
+    );
+  };
+
+  const onLauncherPointerEnd = (e: PointerEvent) => {
+    const drag = dragRef.current;
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    dragRef.current = null;
+    if (!drag.moved) return;
+    justDraggedRef.current = true;
+    persistDraggedPosition(drag, e);
+  };
+
+  const persistDraggedPosition = (
+    drag: NonNullable<typeof dragRef.current>,
+    e: PointerEvent,
+  ) => {
+    const pos = clampLauncher({
+      x: drag.originX + (e.clientX - drag.startX),
+      y: drag.originY + (e.clientY - drag.startY),
+    });
+    setLauncherPos(pos);
+    try {
+      window.localStorage.setItem(LAUNCHER_POSITION_KEY, JSON.stringify(pos));
+    } catch {
+      /* storage unavailable — the spot lasts for this page only */
+    }
+  };
+
+  // Pointer handlers attach in the ref callback rather than as JSX props:
+  // Preact only wires up the lowercase `onpointerdown` spelling at runtime,
+  // which its JSX types do not offer.
+  const attachLauncherDrag = (el: HTMLButtonElement | null) => {
+    if (!el) return;
+    el.addEventListener("pointerdown", onLauncherPointerDown);
+    el.addEventListener("pointermove", onLauncherPointerMove);
+    el.addEventListener("pointerup", onLauncherPointerEnd);
+    el.addEventListener("pointercancel", onLauncherPointerEnd);
+    return () => {
+      el.removeEventListener("pointerdown", onLauncherPointerDown);
+      el.removeEventListener("pointermove", onLauncherPointerMove);
+      el.removeEventListener("pointerup", onLauncherPointerEnd);
+      el.removeEventListener("pointercancel", onLauncherPointerEnd);
+    };
+  };
+
+  // The expanded toolbar grows out of wherever the launcher currently sits:
+  // right-aligned with it, above it in the lower half of the screen and
+  // below it in the upper half.
+  const launcherToolbarStyle = clampedLauncherPos
+    ? {
+        right: Math.max(
+          8,
+          window.innerWidth - (clampedLauncherPos.x + LAUNCHER_SIZE),
+        ),
+        ...(clampedLauncherPos.y > window.innerHeight / 2
+          ? {
+              bottom: window.innerHeight - clampedLauncherPos.y + 8,
+              top: "auto" as const,
+            }
+          : {
+              top: clampedLauncherPos.y + LAUNCHER_SIZE + 8,
+              bottom: "auto" as const,
+            }),
+      }
+    : undefined;
 
   const commitDraft = (body: string) => {
     if (!draft) return;
@@ -309,7 +468,7 @@ export function Overlay({
       {(pendingAction || editingName) && (
         <NamePrompt
           title={editingName ? "Your name" : "Add your name to comment"}
-          initial={identity?.name ?? ""}
+          initial={effectiveIdentity?.name ?? ""}
           style={clampToViewport(
             window.innerWidth / 2 - 160,
             window.innerHeight - 260,
@@ -337,10 +496,20 @@ export function Overlay({
       {showLauncher ? (
         <button
           class="poke-launcher"
-          title="Open Poke comments"
+          title="Open Poke comments (drag to move)"
           aria-label="Open Poke comments"
+          style={
+            clampedLauncherPos
+              ? { left: clampedLauncherPos.x, top: clampedLauncherPos.y }
+              : undefined
+          }
+          ref={attachLauncherDrag}
           onClick={(e) => {
             e.stopPropagation();
+            if (justDraggedRef.current) {
+              justDraggedRef.current = false;
+              return;
+            }
             setCollapsed(false);
           }}
         >
@@ -364,6 +533,7 @@ export function Overlay({
       ) : (
         <div
           class={`poke-toolbar${launcherMode ? " poke-toolbar--corner" : ""}`}
+          style={launcherMode ? launcherToolbarStyle : undefined}
           onClick={(e) => e.stopPropagation()}
         >
           <button
@@ -389,11 +559,11 @@ export function Overlay({
           >
             ☰ All
           </button>
-          {identity && (
+          {effectiveIdentity && (
             <span class="poke-identity">
-              {identity.isNamed ? (
+              {effectiveIdentity.isNamed ? (
                 <>
-                  <span>{identity.name}</span>
+                  <span>{effectiveIdentity.name}</span>
                   <button onClick={() => setEditingName(true)}>change</button>
                 </>
               ) : (

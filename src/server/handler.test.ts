@@ -216,10 +216,10 @@ describeIfDb("createPoke handler (real Postgres)", () => {
 });
 
 /**
- * CORS credentials + write authorization, against a fake in-memory database
+ * Write authorization, against a fake in-memory database
  * (shape-compatible with PgQueryable), so these run without a real Postgres.
  */
-describe("createPoke handler (credentials + write auth)", () => {
+describe("createPoke handler (write auth)", () => {
   const BOB: PokeUser = { id: "u2", name: "Bob" };
 
   function fakeDb(
@@ -267,39 +267,6 @@ describe("createPoke handler (credentials + write auth)", () => {
       headers: { "content-type": "application/json", ...headers },
     });
   }
-
-  it("sends Access-Control-Allow-Credentials only for allowlisted origins", async () => {
-    const { handler } = createPoke({
-      database: fakeDb(),
-      origins: "https://allowed.dev",
-      credentials: true,
-    });
-
-    const allowed = await handler(
-      req("OPTIONS", "/api/poke/threads", undefined, { origin: "https://allowed.dev" }),
-    );
-    expect(allowed.headers.get("access-control-allow-origin")).toBe("https://allowed.dev");
-    expect(allowed.headers.get("access-control-allow-credentials")).toBe("true");
-
-    const denied = await handler(
-      req("OPTIONS", "/api/poke/threads", undefined, { origin: "https://evil.dev" }),
-    );
-    expect(denied.headers.get("access-control-allow-origin")).toBeNull();
-    expect(denied.headers.get("access-control-allow-credentials")).toBeNull();
-  });
-
-  it("never credentials a wildcard origin", async () => {
-    const { handler } = createPoke({
-      database: fakeDb(),
-      origins: "*",
-      credentials: true,
-    });
-    const res = await handler(
-      req("OPTIONS", "/api/poke/threads", undefined, { origin: "https://evil.dev" }),
-    );
-    expect(res.headers.get("access-control-allow-origin")).toBe("*");
-    expect(res.headers.get("access-control-allow-credentials")).toBeNull();
-  });
 
   it("401s resolve/edit/delete writes when nobody is signed in", async () => {
     const { handler } = createPoke({

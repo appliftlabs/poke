@@ -45,6 +45,7 @@ function cleanAuthor(a: unknown): PokeUser | null {
     return null;
   }
   const out: PokeUser = { id: a.id.slice(0, 200), name: a.name.slice(0, 120) };
+  if (typeof a.email === "string") out.email = a.email.slice(0, 320);
   if (typeof a.color === "string") out.color = a.color.slice(0, 40);
   if (typeof a.avatar === "string") out.avatar = a.avatar.slice(0, 2000);
   return out;
@@ -74,12 +75,6 @@ export function createPokeHandler(rawConfig: PokeServerConfig): PokeHandlerResul
       "Access-Control-Max-Age": "86400",
     };
     if (allow) h["Access-Control-Allow-Origin"] = allow;
-    // Credentialed requests (session cookies) are only allowed when a
-    // specific origin matched — browsers reject `*` here, and reflecting any
-    // origin the caller sends would defeat the allowlist.
-    if (config.credentials && allow && allow !== "*") {
-      h["Access-Control-Allow-Credentials"] = "true";
-    }
     if (allow !== "*") h["Vary"] = "Origin";
     return h;
   }

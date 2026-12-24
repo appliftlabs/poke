@@ -31,7 +31,9 @@ export interface PokeConfig {
    * is shown to everyone else, exactly like a host-provided one.
    *
    * Pass it when your app already knows who the user is (they're logged in).
-   * You can also pass a partial `{ name }` to pre-fill the prompt.
+   * You can also pass a partial `{ name }` to pre-fill the prompt. And if the
+   * app only learns who is signed in after init, call
+   * `poke.setUser({ id, name, email, avatar })` whenever that changes.
    */
   user?: PokeUser | { name: string };
 
@@ -101,6 +103,17 @@ export interface PokeInstance {
    * supplied a complete user.
    */
   identity: LocalIdentity | null;
+  /**
+   * Replace the current author, in real time. The host app may not know who
+   * is signed in when Poke initialises (session still loading, sign-in
+   * happening later, profile edited): call this whenever that changes and
+   * new comments are attributed to the new user, with no name prompt in
+   * between. Pass `null` when the signed-in user goes away (sign-out) to
+   * fall back to the browser-local identity, or to a shared anonymous
+   * author when the host supplied a complete user at init. Existing
+   * comments keep their original author.
+   */
+  setUser(user: PokeUser | null): void;
   /** Render the overlay if it isn't already. */
   mount(): void;
   /** Remove the overlay (comments stay in storage). */
@@ -177,6 +190,7 @@ function disabledInstance(): PokeInstance {
       user: { id: "poke-disabled", name: "" },
     }),
     identity: null,
+    setUser: noop,
     mount: noop,
     unmount: noop,
     destroy: async () => {},
@@ -256,6 +270,11 @@ export function init(config: PokeConfig = {}): PokeInstance {
   return {
     store,
     identity,
+    setUser(user) {
+      store.setUser(
+        user ?? identity?.user ?? { id: "anonymous", name: "Anonymous" },
+      );
+    },
     mount,
     unmount,
     async destroy() {

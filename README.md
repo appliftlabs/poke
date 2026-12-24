@@ -47,6 +47,7 @@ export function Poke() {
     import("@appliftlabs/poke").then(({ init, HttpAdapter }) => {
       instance = init({
         enabled: process.env.NODE_ENV !== "production", // never ships to real users
+        // user: { id, name, email, avatar }, // your signed-in user, from your session
         pageId: pathname,
         adapter: new HttpAdapter({ baseUrl: "/api/poke" }),
       });
@@ -141,7 +142,7 @@ guard around it.
 
 | You pass | Author of comments | Name prompt |
 |---|---|---|
-| `user: { id, name }` | that user | never |
+| `user: { id, name, email, avatar }`, or `poke.setUser(...)` later | that user | never |
 | `user: { name: "Sam" }` | a stable per-browser id, name pre-filled | never |
 | nothing | a stable per-browser id | on first comment, then remembered |
 
@@ -150,10 +151,21 @@ client opens a link and leaves feedback." `init()` returns an `identity`
 handle (`identity.name`, `identity.setName(...)`) if you want to drive it
 yourself.
 
-When the host app already knows the user, pass `user: { id, name }` (see Quick
-start's client half) and set `credentials: "include"` on the `HttpAdapter` so
-the session cookie reaches your backend's `getUser` — set `credentials: true`
-in `createPoke` too, or the browser will block the responses.
+When the host app already knows the user, pass the whole person in code:
+`user: { id, name, email, avatar }` from its own signed-in session (see Quick
+start's client half). Poke carries that author on every comment it sends, and
+never goes looking for a session cookie itself. If the app only learns who is
+signed in after Poke has initialised, call `poke.setUser({ id, name, email,
+avatar })` whenever that changes (and `poke.setUser(null)` on sign-out) —
+later comments use the new author right away, with no restart and no name
+prompt in between. On the server that means
+trusting the client-supplied author, which is the `allowAnonymous: true`
+setting — right for an internal or staging review tool, wrong for a public
+audience. If you do need server-verified authors, configure `getUser` (for
+example from a same-origin session cookie or an auth header) and leave
+`allowAnonymous` off; then every write needs a signed-in user, signed-in
+users can only edit their own messages or delete their own threads, and their
+name overrides any author the client sent.
 
 ## Taking up less room
 
@@ -162,7 +174,9 @@ By default the overlay shows its toolbar pill as soon as it mounts. Pass
 bottom-right corner (with a badge for open comments on the page) instead —
 the way the Next.js and TanStack dev indicators sit. Clicking it expands the
 toolbar; the toolbar's collapse button shrinks back to the launcher, as does
-closing a thread or the sidebar. Pins stay visible either way.
+closing a thread or the sidebar. Pins stay visible either way. The launcher
+can also be dragged anywhere on screen, and it stays where you left it in
+that browser until you drag it again.
 
 ## `createPoke` reference
 
@@ -173,7 +187,6 @@ createPoke({
   allowAnonymous,  // trust the client's own author instead of getUser. default false
   project,         // namespace comments when one DB serves multiple apps. default "default"
   origins,         // CORS allowlist: "*", an exact origin, or "https://*.example.com". default "*"
-  credentials,     // allow credentialed requests (session cookies) from allowlisted origins. default false
   realtime,        // SSE live updates. default true — see note below
 })
 ```

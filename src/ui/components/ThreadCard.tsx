@@ -63,7 +63,9 @@ export function ThreadCard({
           <div class="poke-msg" key={m.id}>
             <div class="poke-msg__meta">
               <Avatar user={m.author} />
-              <span class="poke-msg__author">{m.author.name}</span>
+              <span class="poke-msg__author" title={m.author.email}>
+                {m.author.name}
+              </span>
               <span class="poke-msg__time">
                 {relTime(m.createdAt)}
                 {m.editedAt ? " · edited" : ""}

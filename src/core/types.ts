@@ -5,10 +5,15 @@
  */
 import type { ElementAnchor } from "../anchor/index.js";
 
-/** A person leaving comments. Supplied by the host app; Poke never invents one. */
+/**
+ * A person leaving comments. Supplied by the host app in code — its signed-in
+ * user's id, name, email, and profile picture — and carried on every comment
+ * they write. Poke never looks up a session or invents one of these.
+ */
 export interface PokeUser {
   id: string;
   name: string;
+  email?: string;
   /** Optional avatar URL or a short string to render as initials. */
   avatar?: string;
   color?: string;
