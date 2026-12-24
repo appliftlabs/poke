@@ -50,6 +50,36 @@ describe("init", () => {
     expect(document.getElementById("poke-overlay-host")).toBeNull();
   });
 
+  it("starts as a small launcher when startCollapsed is set, and expands on click", async () => {
+    const poke = init({
+      user: { id: "u1", name: "Ada" },
+      pageId: "p1",
+      startCollapsed: true,
+    });
+    await poke.store.start();
+    poke.mount();
+
+    const shadow = document.getElementById("poke-overlay-host")!.shadowRoot!;
+    const launcher = shadow.querySelector<HTMLButtonElement>(".poke-launcher");
+    expect(launcher).not.toBeNull();
+    expect(shadow.querySelector(".poke-toolbar")).toBeNull();
+    // No open comments yet, so no count badge on the launcher.
+    expect(shadow.querySelector(".poke-launcher__badge")).toBeNull();
+
+    launcher!.click();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(shadow.querySelector(".poke-toolbar")?.textContent).toContain("Comment");
+    expect(shadow.querySelector(".poke-launcher")).toBeNull();
+
+    // The collapse button shrinks back to the launcher.
+    shadow.querySelector<HTMLButtonElement>(".poke-collapse")!.click();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(shadow.querySelector(".poke-launcher")).not.toBeNull();
+    expect(shadow.querySelector(".poke-toolbar")).toBeNull();
+
+    await poke.destroy();
+  });
+
   it("defaults pageId to the current pathname", async () => {
     const poke = init({ user: { id: "u1", name: "Ada" } });
     expect(poke.store.pageId).toBe(location.pathname);

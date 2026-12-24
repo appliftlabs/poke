@@ -22,6 +22,12 @@ interface OverlayProps {
    * full `location.assign(pageId)` — works when pageId is a real path.
    */
   onNavigate?: (pageId: string) => void;
+  /**
+   * Start shrunk to the small launcher button instead of the full toolbar
+   * pill. The toolbar (and pinned comments) take over as soon as there is
+   * something to interact with, and shrink back to the launcher when idle.
+   */
+  startCollapsed?: boolean;
 }
 
 type Draft = {
@@ -46,6 +52,7 @@ export function Overlay({
   hostEl,
   identity,
   onNavigate,
+  startCollapsed,
 }: OverlayProps) {
   const [, force] = useState(0);
   const rerender = useCallback(() => force((n) => n + 1), []);
@@ -58,6 +65,7 @@ export function Overlay({
   const [draft, setDraft] = useState<Draft | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(!!startCollapsed);
   const [hoverRect, setHoverRect] = useState<DOMRect | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
 
@@ -141,6 +149,19 @@ export function Overlay({
   const activeThread = activeId
     ? threads.find((t) => t.id === activeId)
     : undefined;
+
+  // Collapsed = the small launcher button is showing instead of the toolbar
+  // pill. Anything interactive (a draft, an open thread, the sidebar, the
+  // name prompt, comment mode) forces the toolbar back, so collapsing only
+  // ever describes the idle state.
+  const showLauncher =
+    collapsed &&
+    mode === "idle" &&
+    !draft &&
+    !activeId &&
+    !sidebarOpen &&
+    !pendingAction &&
+    !editingName;
 
   const commitDraft = (body: string) => {
     if (!draft) return;
@@ -308,43 +329,90 @@ export function Overlay({
         onSelect={focusThread}
       />
 
-      {/* toolbar */}
-      <div class="poke-toolbar" onClick={(e) => e.stopPropagation()}>
+      {/* toolbar — or, when collapsed and idle, just the launcher button */}
+      {showLauncher ? (
         <button
-          class={`poke-btn${mode === "comment" ? " poke-btn--primary" : ""}`}
-          onClick={() => {
-            setMode(mode === "comment" ? "idle" : "comment");
-            setDraft(null);
-            setActiveId(null);
+          class="poke-launcher"
+          title="Open Poke comments"
+          aria-label="Open Poke comments"
+          onClick={(e) => {
+            e.stopPropagation();
+            setCollapsed(false);
           }}
         >
-          {mode === "comment" ? "● Click an element…" : "💬 Comment"}
+          <svg
+            width="20"
+            height="20"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
+          </svg>
+          {openCount > 0 && (
+            <span class="poke-launcher__badge">{openCount}</span>
+          )}
         </button>
-        <span class="poke-count" title="open on this page">
-          {openCount} here
-          {allThreads.length > threads.length
-            ? ` · ${allThreads.length} in app`
-            : ""}
-        </span>
-        <button
-          class="poke-btn poke-btn--ghost"
-          onClick={() => setSidebarOpen((v) => !v)}
+      ) : (
+        <div
+          class={`poke-toolbar${startCollapsed ? " poke-toolbar--corner" : ""}`}
+          onClick={(e) => e.stopPropagation()}
         >
-          ☰ All
-        </button>
-        {identity && (
-          <span class="poke-identity">
-            {identity.isNamed ? (
-              <>
-                <span>{identity.name}</span>
-                <button onClick={() => setEditingName(true)}>change</button>
-              </>
-            ) : (
-              <button onClick={() => setEditingName(true)}>Set your name</button>
-            )}
+          <button
+            class={`poke-btn${mode === "comment" ? " poke-btn--primary" : ""}`}
+            onClick={() => {
+              setCollapsed(false);
+              setMode(mode === "comment" ? "idle" : "comment");
+              setDraft(null);
+              setActiveId(null);
+            }}
+          >
+            {mode === "comment" ? "● Click an element…" : "💬 Comment"}
+          </button>
+          <span class="poke-count" title="open on this page">
+            {openCount} here
+            {allThreads.length > threads.length
+              ? ` · ${allThreads.length} in app`
+              : ""}
           </span>
-        )}
-      </div>
+          <button
+            class="poke-btn poke-btn--ghost"
+            onClick={() => setSidebarOpen((v) => !v)}
+          >
+            ☰ All
+          </button>
+          {identity && (
+            <span class="poke-identity">
+              {identity.isNamed ? (
+                <>
+                  <span>{identity.name}</span>
+                  <button onClick={() => setEditingName(true)}>change</button>
+                </>
+              ) : (
+                <button onClick={() => setEditingName(true)}>Set your name</button>
+              )}
+            </span>
+          )}
+          <button
+            class="poke-iconbtn poke-collapse"
+            title="Collapse Poke"
+            aria-label="Collapse Poke"
+            onClick={() => {
+              setMode("idle");
+              setDraft(null);
+              setActiveId(null);
+              setSidebarOpen(false);
+              setCollapsed(true);
+            }}
+          >
+            ˅
+          </button>
+        </div>
+      )}
     </div>
   );
 }

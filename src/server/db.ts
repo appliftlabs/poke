@@ -239,6 +239,18 @@ export async function setThreadStatus(
   ]);
 }
 
+export async function getMessage(
+  db: PokeDatabase,
+  id: string,
+): Promise<PokeMessage | null> {
+  const { rows } = await db.query<MessageRow>(
+    `SELECT * FROM poke_messages WHERE id = $1`,
+    [id],
+  );
+  const row = rows[0];
+  return row ? hydrateMessage(row) : null;
+}
+
 export async function editMessage(
   db: PokeDatabase,
   messageId: string,

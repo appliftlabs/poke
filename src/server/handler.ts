@@ -74,28 +74,49 @@ export function createPokeHandler(rawConfig: PokeServerConfig): PokeHandlerResul
       "Access-Control-Max-Age": "86400",
     };
     if (allow) h["Access-Control-Allow-Origin"] = allow;
+    // Credentialed requests (session cookies) are only allowed when a
+    // specific origin matched — browsers reject `*` here, and reflecting any
+    // origin the caller sends would defeat the allowlist.
+    if (config.credentials && allow && allow !== "*") {
+      h["Access-Control-Allow-Credentials"] = "true";
+    }
     if (allow !== "*") h["Vary"] = "Origin";
     return h;
+  }
+
+  /**
+   * The signed-in user for a write, or why the write is refused. `null` user
+   * means "no auth configured (or anonymous allowed and nobody signed in)" —
+   * the caller then falls back to trusting the request body. With `getUser`
+   * configured and `allowAnonymous` off, every write (create, reply, edit,
+   * resolve, delete) needs a user: not just the ones carrying an author.
+   */
+  async function resolveWriteUser(
+    req: Request,
+  ): Promise<PokeUser | null | { error: Response }> {
+    if (!config.getUser) return null;
+    const user = await config.getUser(req);
+    if (user) return user;
+    if (!config.allowAnonymous) {
+      return { error: json(401, { error: "unauthenticated" }, corsHeaders(req)) };
+    }
+    return null;
   }
 
   async function resolveAuthor(
     req: Request,
     bodyAuthor: unknown,
-  ): Promise<PokeUser | { error: Response }> {
-    if (config.getUser) {
-      const user = await config.getUser(req);
-      if (user) return user;
-      if (!config.allowAnonymous) {
-        return { error: json(401, { error: "unauthenticated" }, corsHeaders(req)) };
-      }
-    }
+  ): Promise<{ user: PokeUser; authenticated: boolean } | { error: Response }> {
+    const writeUser = await resolveWriteUser(req);
+    if (writeUser && "error" in writeUser) return writeUser;
+    if (writeUser) return { user: writeUser, authenticated: true };
     const clean = cleanAuthor(bodyAuthor);
     if (!clean) {
       return {
         error: json(422, { error: "missing or invalid author" }, corsHeaders(req)),
       };
     }
-    return clean;
+    return { user: clean, authenticated: false };
   }
 
   async function readJson(req: Request): Promise<unknown> {
@@ -202,8 +223,9 @@ export function createPokeHandler(rawConfig: PokeServerConfig): PokeHandlerResul
       // POST .../threads
       if (req.method === "POST" && last(1) === "threads") {
         const body = (await readJson(req)) as Record<string, unknown>;
-        const author = await resolveAuthor(req, body.author);
-        if ("error" in author) return author.error;
+        const resolved = await resolveAuthor(req, body.author);
+        if ("error" in resolved) return resolved.error;
+        const author = resolved.user;
 
         if (
           typeof body.id !== "string" ||
@@ -228,7 +250,11 @@ export function createPokeHandler(rawConfig: PokeServerConfig): PokeHandlerResul
             return {
               id: typeof msg.id === "string" ? msg.id : `msg_${randomUUID()}`,
               threadId: body.id as string,
-              author: cleanAuthor(msg.author) ?? author,
+              // A signed-in author's messages are all theirs — never a
+              // client-supplied author riding along in the same body.
+              author: resolved.authenticated
+                ? author
+                : (cleanAuthor(msg.author) ?? author),
               body: String(msg.body ?? "").slice(0, 10_000),
               createdAt: Number(msg.createdAt) || now,
               ...(msg.editedAt != null ? { editedAt: Number(msg.editedAt) } : {}),
@@ -248,8 +274,9 @@ export function createPokeHandler(rawConfig: PokeServerConfig): PokeHandlerResul
         if (!row) return json(404, { error: "thread not found" }, headers);
 
         const body = (await readJson(req)) as Record<string, unknown>;
-        const author = await resolveAuthor(req, body.author);
-        if ("error" in author) return author.error;
+        const resolved = await resolveAuthor(req, body.author);
+        if ("error" in resolved) return resolved.error;
+        const author = resolved.user;
 
         const text = String(body.body ?? "").slice(0, 10_000);
         if (!text.trim()) return json(422, { error: "empty message" }, headers);
@@ -269,6 +296,9 @@ export function createPokeHandler(rawConfig: PokeServerConfig): PokeHandlerResul
 
       // PATCH .../threads/:id   { status }
       if (req.method === "PATCH" && last(2) === "threads") {
+        const writeUser = await resolveWriteUser(req);
+        if (writeUser && "error" in writeUser) return writeUser.error;
+
         const threadId = decodeURIComponent(last(1)!);
         const row = await db.getThreadRow(config.database, config.project, threadId);
         if (!row) return json(404, { error: "thread not found" }, headers);
@@ -284,7 +314,17 @@ export function createPokeHandler(rawConfig: PokeServerConfig): PokeHandlerResul
 
       // PATCH .../messages/:id   { body }
       if (req.method === "PATCH" && last(2) === "messages") {
+        const writeUser = await resolveWriteUser(req);
+        if (writeUser && "error" in writeUser) return writeUser.error;
+
         const messageId = decodeURIComponent(last(1)!);
+        const existing = await db.getMessage(config.database, messageId);
+        if (!existing) return json(404, { error: "message not found" }, headers);
+        // Signed-in users may only edit their own words.
+        if (writeUser && writeUser.id !== existing.author.id) {
+          return json(403, { error: "forbidden" }, headers);
+        }
+
         const body = (await readJson(req)) as { body?: unknown };
         const text = String(body.body ?? "").slice(0, 10_000);
         if (!text.trim()) return json(422, { error: "empty message" }, headers);
@@ -298,9 +338,17 @@ export function createPokeHandler(rawConfig: PokeServerConfig): PokeHandlerResul
 
       // DELETE .../threads/:id
       if (req.method === "DELETE" && last(2) === "threads") {
+        const writeUser = await resolveWriteUser(req);
+        if (writeUser && "error" in writeUser) return writeUser.error;
+
         const threadId = decodeURIComponent(last(1)!);
         const row = await db.getThreadRow(config.database, config.project, threadId);
         if (!row) return json(404, { error: "thread not found" }, headers);
+        // Signed-in users may only delete threads they started (the UI only
+        // offers delete to the author; the API now enforces the same rule).
+        if (writeUser && writeUser.id !== row.author.id) {
+          return json(403, { error: "forbidden" }, headers);
+        }
         await db.deleteThread(config.database, threadId);
         realtime.publish(config.project, row.page_id);
         return new Response(null, { status: 204, headers });
@@ -310,7 +358,9 @@ export function createPokeHandler(rawConfig: PokeServerConfig): PokeHandlerResul
     } catch (err) {
       const status = (err as { status?: number })?.status ?? 500;
       if (status >= 500) console.error("[poke]", err);
-      return json(status, { error: String((err as Error)?.message ?? err) });
+      // Errors carry the CORS headers too — without them a browser reports a
+      // CORS failure and the real status (401, 500, ...) is invisible.
+      return json(status, { error: String((err as Error)?.message ?? err) }, corsHeaders(req));
     }
   };
 

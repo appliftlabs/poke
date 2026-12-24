@@ -45,6 +45,16 @@ export interface PokeServerConfig {
    */
   origins?: string | string[];
 
+  /**
+   * Allow credentialed browser requests (cookies — what `getUser` typically
+   * reads the session from). Sends `Access-Control-Allow-Credentials: true`
+   * and echoes the matched origin. Only honored when `origins` matches a
+   * specific origin: browsers reject credentialed responses whose
+   * `Access-Control-Allow-Origin` is `*`, so a wildcard origin stays
+   * uncredentialed. Pair with explicit `origins`, never `"*"`.
+   */
+  credentials?: boolean;
+
   /** Max request body size in bytes. Default 100_000. */
   maxBodyBytes?: number;
 

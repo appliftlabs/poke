@@ -60,6 +60,16 @@ export interface PokeConfig {
   autoMount?: boolean;
 
   /**
+   * Start collapsed to a small circular launcher button (bottom-right, with a
+   * badge counting open comments on this page) instead of the full toolbar
+   * pill. Clicking the launcher expands the toolbar; the toolbar's collapse
+   * button (and finishing a comment or closing a thread) shrinks back to the
+   * launcher. Pins stay visible either way. Default false — the toolbar pill
+   * is shown as soon as the overlay mounts.
+   */
+  startCollapsed?: boolean;
+
+  /**
    * Whether Poke should run at all.
    *
    * Poke is a *build-time* tool for review environments — it should not ship to
@@ -221,6 +231,7 @@ export function init(config: PokeConfig = {}): PokeInstance {
     if (!handle) {
       handle = mountUI(store, {
         identity,
+        ...(config.startCollapsed ? { startCollapsed: true } : {}),
         ...(config.onNavigate ? { onNavigate: config.onNavigate } : {}),
       });
     }

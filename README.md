@@ -150,6 +150,20 @@ client opens a link and leaves feedback." `init()` returns an `identity`
 handle (`identity.name`, `identity.setName(...)`) if you want to drive it
 yourself.
 
+When the host app already knows the user, pass `user: { id, name }` (see Quick
+start's client half) and set `credentials: "include"` on the `HttpAdapter` so
+the session cookie reaches your backend's `getUser` — set `credentials: true`
+in `createPoke` too, or the browser will block the responses.
+
+## Taking up less room
+
+By default the overlay shows its toolbar pill as soon as it mounts. Pass
+`startCollapsed: true` to start as a small circular launcher button in the
+bottom-right corner (with a badge for open comments on the page) instead —
+the way the Next.js and TanStack dev indicators sit. Clicking it expands the
+toolbar; a collapse button in the toolbar, finishing a comment, or closing a
+thread shrinks back to the launcher. Pins stay visible either way.
+
 ## `createPoke` reference
 
 ```ts
@@ -159,6 +173,7 @@ createPoke({
   allowAnonymous,  // trust the client's own author instead of getUser. default false
   project,         // namespace comments when one DB serves multiple apps. default "default"
   origins,         // CORS allowlist: "*", an exact origin, or "https://*.example.com". default "*"
+  credentials,     // allow credentialed requests (session cookies) from allowlisted origins. default false
   realtime,        // SSE live updates. default true — see note below
 })
 ```
