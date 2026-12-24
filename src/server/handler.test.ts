@@ -14,7 +14,6 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { createPoke } from "./index.js";
 import type { PokeUser } from "../core/types.js";
-import type { PokeDatabase } from "./types.js";
 
 const DATABASE_URL = process.env.POKE_TEST_DATABASE_URL;
 const describeIfDb = DATABASE_URL ? describe : describe.skip;
@@ -212,107 +211,5 @@ describeIfDb("createPoke handler (real Postgres)", () => {
     const { value } = await reader.read();
     expect(new TextDecoder().decode(value)).toContain("retry:");
     controller.abort();
-  });
-});
-
-/**
- * Write authorization, against a fake in-memory database
- * (shape-compatible with PgQueryable), so these run without a real Postgres.
- */
-describe("createPoke handler (write auth)", () => {
-  const BOB: PokeUser = { id: "u2", name: "Bob" };
-
-  function fakeDb(
-    opts: { messageAuthorId?: string; threadAuthorId?: string } = {},
-  ): PokeDatabase {
-    return {
-      query: async <Row extends object = Record<string, unknown>>(
-        sql: string,
-      ): Promise<{ rows: Row[] }> => {
-        let rows: Record<string, unknown>[] = [];
-        if (sql.includes("FROM poke_messages") && opts.messageAuthorId) {
-          rows = [
-            {
-              id: "m1",
-              thread_id: "t1",
-              author: { id: opts.messageAuthorId, name: "Msg Author" },
-              body: "hi",
-              created_at: 1,
-              edited_at: null,
-            },
-          ];
-        } else if (sql.includes("FROM poke_threads") && opts.threadAuthorId) {
-          rows = [
-            {
-              id: "t1",
-              project_id: "default",
-              page_id: "/x",
-              anchor: ANCHOR,
-              status: "open",
-              author: { id: opts.threadAuthorId, name: "Thread Author" },
-              created_at: 1,
-              updated_at: 1,
-            },
-          ];
-        }
-        return { rows: rows as Row[] };
-      },
-    };
-  }
-
-  function req(method: string, path: string, body?: unknown, headers?: Record<string, string>): Request {
-    return new Request(`http://localhost${path}`, {
-      method,
-      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-      headers: { "content-type": "application/json", ...headers },
-    });
-  }
-
-  it("401s resolve/edit/delete writes when nobody is signed in", async () => {
-    const { handler } = createPoke({
-      database: fakeDb({ messageAuthorId: "u1", threadAuthorId: "u1" }),
-      allowAnonymous: false,
-      getUser: () => null,
-    });
-
-    const patchThread = await handler(
-      req("PATCH", "/api/poke/threads/t1", { status: "resolved" }),
-    );
-    expect(patchThread.status).toBe(401);
-
-    const patchMessage = await handler(
-      req("PATCH", "/api/poke/messages/m1", { body: "edited" }),
-    );
-    expect(patchMessage.status).toBe(401);
-
-    const del = await handler(req("DELETE", "/api/poke/threads/t1"));
-    expect(del.status).toBe(401);
-  });
-
-  it("403s editing another user's message or deleting their thread, allows the author", async () => {
-    const asBob = createPoke({
-      database: fakeDb({ messageAuthorId: "u1", threadAuthorId: "u1" }),
-      allowAnonymous: false,
-      getUser: () => BOB,
-    }).handler;
-
-    expect(
-      (await asBob(req("PATCH", "/api/poke/messages/m1", { body: "edited" }))).status,
-    ).toBe(403);
-    expect((await asBob(req("DELETE", "/api/poke/threads/t1"))).status).toBe(403);
-    // Resolving someone else's thread stays allowed for any signed-in user.
-    expect(
-      (await asBob(req("PATCH", "/api/poke/threads/t1", { status: "resolved" }))).status,
-    ).toBe(200);
-
-    const asAda = createPoke({
-      database: fakeDb({ messageAuthorId: "u1", threadAuthorId: "u1" }),
-      allowAnonymous: false,
-      getUser: () => ADA,
-    }).handler;
-    expect(
-      (await asAda(req("PATCH", "/api/poke/messages/m1", { body: "edited" }))).status,
-    ).toBe(200);
-    expect((await asAda(req("DELETE", "/api/poke/threads/t1"))).status).toBe(204);
   });
 });

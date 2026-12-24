@@ -64,10 +64,11 @@ export interface PokeConfig {
   /**
    * Start collapsed to a small circular launcher button (bottom-right, with a
    * badge counting open comments on this page) instead of the full toolbar
-   * pill. Clicking the launcher expands the toolbar; the toolbar's collapse
-   * button (and finishing a comment or closing a thread) shrinks back to the
-   * launcher. Pins stay visible either way. Default false — the toolbar pill
-   * is shown as soon as the overlay mounts.
+   * pill. Clicking the launcher expands the toolbar, and its collapse button
+   * shrinks back to the launcher. While collapsed, opening a pin, the sidebar,
+   * or the name prompt expands the toolbar temporarily; closing it returns
+   * to the launcher. Pins stay visible either way. Default false — the
+   * toolbar pill is shown as soon as the overlay mounts.
    */
   startCollapsed?: boolean;
 
@@ -109,8 +110,8 @@ export interface PokeInstance {
    * happening later, profile edited): call this whenever that changes and
    * new comments are attributed to the new user, with no name prompt in
    * between. Pass `null` when the signed-in user goes away (sign-out) to
-   * fall back to the browser-local identity, or to a shared anonymous
-   * author when the host supplied a complete user at init. Existing
+   * fall back to the browser-local identity (created on demand if the host
+   * supplied a complete user at init), name prompt included. Existing
    * comments keep their original author.
    */
   setUser(user: PokeUser | null): void;
@@ -269,11 +270,27 @@ export function init(config: PokeConfig = {}): PokeInstance {
 
   return {
     store,
-    identity,
+    // A getter, not a snapshot: setUser(null) may create the identity
+    // after init, and readers must see that happen.
+    get identity() {
+      return identity;
+    },
     setUser(user) {
-      store.setUser(
-        user ?? identity?.user ?? { id: "anonymous", name: "Anonymous" },
-      );
+      if (user) {
+        store.setUser(user);
+        return;
+      }
+      // Sign-out: fall back to the browser-local identity, creating it on
+      // demand when the host supplied a complete user at init. A mounted
+      // overlay remounts so the name prompt that identity drives comes
+      // back; an unmounted one picks the identity up when it mounts.
+      identity ??= new LocalIdentity();
+      store.setUser(identity.user);
+      if (handle) {
+        handle.unmount();
+        handle = null;
+        mount();
+      }
     },
     mount,
     unmount,

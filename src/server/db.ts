@@ -239,21 +239,6 @@ export async function setThreadStatus(
   ]);
 }
 
-export async function getMessage(
-  db: PokeDatabase,
-  project: string,
-  id: string,
-): Promise<PokeMessage | null> {
-  const { rows } = await db.query<MessageRow>(
-    `SELECT m.* FROM poke_messages m
-     JOIN poke_threads t ON t.id = m.thread_id
-     WHERE m.id = $1 AND t.project_id = $2`,
-    [id, project],
-  );
-  const row = rows[0];
-  return row ? hydrateMessage(row) : null;
-}
-
 export async function editMessage(
   db: PokeDatabase,
   messageId: string,

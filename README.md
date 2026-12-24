@@ -158,14 +158,13 @@ never goes looking for a session cookie itself. If the app only learns who is
 signed in after Poke has initialised, call `poke.setUser({ id, name, email,
 avatar })` whenever that changes (and `poke.setUser(null)` on sign-out) —
 later comments use the new author right away, with no restart and no name
-prompt in between. On the server that means
-trusting the client-supplied author, which is the `allowAnonymous: true`
-setting — right for an internal or staging review tool, wrong for a public
-audience. If you do need server-verified authors, configure `getUser` (for
-example from a same-origin session cookie or an auth header) and leave
-`allowAnonymous` off; then every write needs a signed-in user, signed-in
-users can only edit their own messages or delete their own threads, and their
-name overrides any author the client sent.
+prompt in between. On the server that means trusting the client-supplied
+author, which is what happens when no `getUser` is configured — right for an
+internal or staging review tool, wrong for a public audience. If you do need
+server-verified authors, configure `getUser` (for example from a same-origin
+session cookie or an auth header) and leave `allowAnonymous` off; creating a
+thread or replying then needs a signed-in user, and their name overrides any
+author the client sent.
 
 ## Taking up less room
 
@@ -173,10 +172,11 @@ By default the overlay shows its toolbar pill as soon as it mounts. Pass
 `startCollapsed: true` to start as a small circular launcher button in the
 bottom-right corner (with a badge for open comments on the page) instead —
 the way the Next.js and TanStack dev indicators sit. Clicking it expands the
-toolbar; the toolbar's collapse button shrinks back to the launcher, as does
-closing a thread or the sidebar. Pins stay visible either way. The launcher
-can also be dragged anywhere on screen, and it stays where you left it in
-that browser until you drag it again.
+toolbar, and the toolbar's collapse button shrinks back to the launcher.
+While collapsed, opening a pin, the sidebar, or the name prompt expands the
+toolbar temporarily, and closing it returns to the launcher. Pins stay
+visible either way. The launcher can also be dragged anywhere on screen,
+and it stays where you left it in that browser until you drag it again.
 
 ## `createPoke` reference
 

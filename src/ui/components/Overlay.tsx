@@ -254,6 +254,15 @@ export function Overlay({
     }
   };
 
+  const draggedPosition = (
+    drag: NonNullable<typeof dragRef.current>,
+    e: PointerEvent,
+  ): LauncherPosition =>
+    clampLauncher({
+      x: drag.originX + (e.clientX - drag.startX),
+      y: drag.originY + (e.clientY - drag.startY),
+    });
+
   const onLauncherPointerMove = (e: PointerEvent) => {
     const drag = dragRef.current;
     if (!drag || e.pointerId !== drag.pointerId) return;
@@ -261,9 +270,7 @@ export function Overlay({
     const dy = e.clientY - drag.startY;
     if (!drag.moved && Math.hypot(dx, dy) < 4) return;
     drag.moved = true;
-    setLauncherPos(
-      clampLauncher({ x: drag.originX + dx, y: drag.originY + dy }),
-    );
+    setLauncherPos(draggedPosition(drag, e));
   };
 
   const onLauncherPointerEnd = (e: PointerEvent) => {
@@ -272,17 +279,7 @@ export function Overlay({
     dragRef.current = null;
     if (!drag.moved) return;
     justDraggedRef.current = true;
-    persistDraggedPosition(drag, e);
-  };
-
-  const persistDraggedPosition = (
-    drag: NonNullable<typeof dragRef.current>,
-    e: PointerEvent,
-  ) => {
-    const pos = clampLauncher({
-      x: drag.originX + (e.clientX - drag.startX),
-      y: drag.originY + (e.clientY - drag.startY),
-    });
+    const pos = draggedPosition(drag, e);
     setLauncherPos(pos);
     try {
       window.localStorage.setItem(LAUNCHER_POSITION_KEY, JSON.stringify(pos));
@@ -291,11 +288,15 @@ export function Overlay({
     }
   };
 
-  // Pointer handlers attach in the ref callback rather than as JSX props:
-  // Preact only wires up the lowercase `onpointerdown` spelling at runtime,
-  // which its JSX types do not offer.
-  const attachLauncherDrag = (el: HTMLButtonElement | null) => {
-    if (!el) return;
+  // Drag listeners attach in an effect (and detach on cleanup) rather than
+  // as JSX props: Preact only wires up the lowercase `onpointerdown`
+  // spelling at runtime, which its JSX types do not offer. The handlers
+  // only touch refs and stable state setters, so the copies captured here
+  // stay correct between attaches.
+  const launcherElRef = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    const el = launcherElRef.current;
+    if (!el || !showLauncher) return;
     el.addEventListener("pointerdown", onLauncherPointerDown);
     el.addEventListener("pointermove", onLauncherPointerMove);
     el.addEventListener("pointerup", onLauncherPointerEnd);
@@ -306,7 +307,8 @@ export function Overlay({
       el.removeEventListener("pointerup", onLauncherPointerEnd);
       el.removeEventListener("pointercancel", onLauncherPointerEnd);
     };
-  };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showLauncher]);
 
   // The expanded toolbar grows out of wherever the launcher currently sits:
   // right-aligned with it, above it in the lower half of the screen and
@@ -508,10 +510,17 @@ export function Overlay({
           aria-label="Open Poke comments"
           style={
             clampedLauncherPos
-              ? { left: clampedLauncherPos.x, top: clampedLauncherPos.y }
+              ? {
+                  left: clampedLauncherPos.x,
+                  top: clampedLauncherPos.y,
+                  right: "auto",
+                  bottom: "auto",
+                }
               : undefined
           }
-          ref={attachLauncherDrag}
+          ref={(el) => {
+            launcherElRef.current = el;
+          }}
           onClick={(e) => {
             e.stopPropagation();
             if (justDraggedRef.current) {

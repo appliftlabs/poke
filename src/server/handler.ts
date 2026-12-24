@@ -79,48 +79,24 @@ export function createPokeHandler(rawConfig: PokeServerConfig): PokeHandlerResul
     return h;
   }
 
-  /**
-   * The signed-in user for a write, or why the write is refused. `null` user
-   * means "no auth configured (or anonymous allowed and nobody signed in)" —
-   * the caller then falls back to trusting the request body. With `getUser`
-   * configured and `allowAnonymous` off, every write (create, reply, edit,
-   * resolve, delete) needs a user: not just the ones carrying an author.
-   */
-  async function resolveWriteUser(
-    req: Request,
-  ): Promise<PokeUser | null | { error: Response }> {
-    if (!config.getUser) return null;
-    const user = await config.getUser(req);
-    if (user) return user;
-    if (!config.allowAnonymous) {
-      return { error: json(401, { error: "unauthenticated" }, corsHeaders(req)) };
-    }
-    return null;
-  }
-
   async function resolveAuthor(
     req: Request,
     bodyAuthor: unknown,
-  ): Promise<{ user: PokeUser; authenticated: boolean } | { error: Response }> {
-    const writeUser = await resolveWriteUser(req);
-    if (writeUser && "error" in writeUser) return writeUser;
-    if (writeUser) return { user: writeUser, authenticated: true };
+  ): Promise<PokeUser | { error: Response }> {
+    if (config.getUser) {
+      const user = await config.getUser(req);
+      if (user) return user;
+      if (!config.allowAnonymous) {
+        return { error: json(401, { error: "unauthenticated" }, corsHeaders(req)) };
+      }
+    }
     const clean = cleanAuthor(bodyAuthor);
     if (!clean) {
       return {
         error: json(422, { error: "missing or invalid author" }, corsHeaders(req)),
       };
     }
-    return { user: clean, authenticated: false };
-  }
-
-  /** resolveWriteUser, as a route guard: the error response, or the user. */
-  async function requireWriteUser(
-    req: Request,
-  ): Promise<{ user: PokeUser | null } | { error: Response }> {
-    const writeUser = await resolveWriteUser(req);
-    if (writeUser && "error" in writeUser) return { error: writeUser.error };
-    return { user: writeUser };
+    return clean;
   }
 
   async function readJson(req: Request): Promise<unknown> {
@@ -227,9 +203,8 @@ export function createPokeHandler(rawConfig: PokeServerConfig): PokeHandlerResul
       // POST .../threads
       if (req.method === "POST" && last(1) === "threads") {
         const body = (await readJson(req)) as Record<string, unknown>;
-        const resolved = await resolveAuthor(req, body.author);
-        if ("error" in resolved) return resolved.error;
-        const author = resolved.user;
+        const author = await resolveAuthor(req, body.author);
+        if ("error" in author) return author.error;
 
         if (
           typeof body.id !== "string" ||
@@ -254,11 +229,7 @@ export function createPokeHandler(rawConfig: PokeServerConfig): PokeHandlerResul
             return {
               id: typeof msg.id === "string" ? msg.id : `msg_${randomUUID()}`,
               threadId: body.id as string,
-              // A signed-in author's messages are all theirs — never a
-              // client-supplied author riding along in the same body.
-              author: resolved.authenticated
-                ? author
-                : (cleanAuthor(msg.author) ?? author),
+              author: cleanAuthor(msg.author) ?? author,
               body: String(msg.body ?? "").slice(0, 10_000),
               createdAt: Number(msg.createdAt) || now,
               ...(msg.editedAt != null ? { editedAt: Number(msg.editedAt) } : {}),
@@ -278,9 +249,8 @@ export function createPokeHandler(rawConfig: PokeServerConfig): PokeHandlerResul
         if (!row) return json(404, { error: "thread not found" }, headers);
 
         const body = (await readJson(req)) as Record<string, unknown>;
-        const resolved = await resolveAuthor(req, body.author);
-        if ("error" in resolved) return resolved.error;
-        const author = resolved.user;
+        const author = await resolveAuthor(req, body.author);
+        if ("error" in author) return author.error;
 
         const text = String(body.body ?? "").slice(0, 10_000);
         if (!text.trim()) return json(422, { error: "empty message" }, headers);
@@ -300,9 +270,6 @@ export function createPokeHandler(rawConfig: PokeServerConfig): PokeHandlerResul
 
       // PATCH .../threads/:id   { status }
       if (req.method === "PATCH" && last(2) === "threads") {
-        const write = await requireWriteUser(req);
-        if ("error" in write) return write.error;
-
         const threadId = decodeURIComponent(last(1)!);
         const row = await db.getThreadRow(config.database, config.project, threadId);
         if (!row) return json(404, { error: "thread not found" }, headers);
@@ -318,21 +285,7 @@ export function createPokeHandler(rawConfig: PokeServerConfig): PokeHandlerResul
 
       // PATCH .../messages/:id   { body }
       if (req.method === "PATCH" && last(2) === "messages") {
-        const write = await requireWriteUser(req);
-        if ("error" in write) return write.error;
-
         const messageId = decodeURIComponent(last(1)!);
-        const existing = await db.getMessage(
-          config.database,
-          config.project,
-          messageId,
-        );
-        if (!existing) return json(404, { error: "message not found" }, headers);
-        // Signed-in users may only edit their own words.
-        if (write.user && write.user.id !== existing.author.id) {
-          return json(403, { error: "forbidden" }, headers);
-        }
-
         const body = (await readJson(req)) as { body?: unknown };
         const text = String(body.body ?? "").slice(0, 10_000);
         if (!text.trim()) return json(422, { error: "empty message" }, headers);
@@ -346,17 +299,9 @@ export function createPokeHandler(rawConfig: PokeServerConfig): PokeHandlerResul
 
       // DELETE .../threads/:id
       if (req.method === "DELETE" && last(2) === "threads") {
-        const write = await requireWriteUser(req);
-        if ("error" in write) return write.error;
-
         const threadId = decodeURIComponent(last(1)!);
         const row = await db.getThreadRow(config.database, config.project, threadId);
         if (!row) return json(404, { error: "thread not found" }, headers);
-        // Signed-in users may only delete threads they started (the UI only
-        // offers delete to the author; the API now enforces the same rule).
-        if (write.user && write.user.id !== row.author.id) {
-          return json(403, { error: "forbidden" }, headers);
-        }
         await db.deleteThread(config.database, threadId);
         realtime.publish(config.project, row.page_id);
         return new Response(null, { status: 204, headers });

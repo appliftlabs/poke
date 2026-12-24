@@ -60,6 +60,28 @@ describe("init", () => {
     await poke.destroy();
   });
 
+  it("creates the browser-local identity on sign-out when init started signed-in", async () => {
+    const poke = init({
+      user: { id: "u1", name: "Ada", email: "ada@example.com" },
+      pageId: "p1",
+    });
+    expect(poke.identity).toBeNull();
+    await poke.store.start();
+    poke.mount();
+
+    poke.setUser(null);
+    await new Promise((r) => setTimeout(r, 20));
+
+    expect(poke.identity).not.toBeNull();
+    expect(poke.store.user.id).toBe(poke.identity!.id);
+    const shadow = document.getElementById("poke-overlay-host")!.shadowRoot!;
+    expect(shadow.querySelector(".poke-toolbar")?.textContent).toContain(
+      "Set your name",
+    );
+
+    await poke.destroy();
+  });
+
   it("seeds the local identity name from a partial user", () => {
     const poke = init({ user: { name: "Sam" } });
     expect(poke.identity).not.toBeNull();
