@@ -157,6 +157,26 @@ describe("init", () => {
     expect(restored.style.left).toBe("100px");
     expect(restored.style.top).toBe("80px");
 
+    // Dragged to the left edge, the expanded toolbar must stay on screen:
+    // at jsdom's 1024px width its right offset clamps to 1024 - 360.
+    const dragRestored = (type: string, x: number, y: number) =>
+      restored.dispatchEvent(
+        new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y }),
+      );
+    dragRestored("pointerdown", 100, 80);
+    dragRestored("pointermove", 0, 0);
+    dragRestored("pointerup", 0, 0);
+    restored.click(); // drag-release click, suppressed
+    restored.click(); // genuine click expands
+    await new Promise((r) => setTimeout(r, 20));
+    const toolbar = document
+      .getElementById("poke-overlay-host")!
+      .shadowRoot!.querySelector<HTMLElement>(".poke-toolbar");
+    expect(toolbar).not.toBeNull();
+    expect(toolbar!.style.right).toBe(
+      `${Math.max(window.innerWidth - 360, 8)}px`,
+    );
+
     await again.destroy();
   });
 

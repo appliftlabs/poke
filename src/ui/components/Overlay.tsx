@@ -234,6 +234,9 @@ export function Overlay({
   // still expands the toolbar. The dropped spot persists in this browser
   // until the launcher is dragged again.
   const onLauncherPointerDown = (e: PointerEvent) => {
+    // A fresh press clears any stale drag flag (e.g. from a pointercancel
+    // that never produced a click), so it cannot eat this press's click.
+    justDraggedRef.current = false;
     const el = e.currentTarget as HTMLElement;
     const rect = el.getBoundingClientRect();
     dragRef.current = {
@@ -310,9 +313,14 @@ export function Overlay({
   // below it in the upper half.
   const launcherToolbarStyle = clampedLauncherPos
     ? {
+        // Right-align with the launcher, but never so far left that the
+        // toolbar (up to ~360px wide) would spill off the left edge.
         right: Math.max(
           8,
-          window.innerWidth - (clampedLauncherPos.x + LAUNCHER_SIZE),
+          Math.min(
+            window.innerWidth - (clampedLauncherPos.x + LAUNCHER_SIZE),
+            Math.max(window.innerWidth - 360, 8),
+          ),
         ),
         ...(clampedLauncherPos.y > window.innerHeight / 2
           ? {
