@@ -45,6 +45,7 @@ function cleanAuthor(a: unknown): PokeUser | null {
     return null;
   }
   const out: PokeUser = { id: a.id.slice(0, 200), name: a.name.slice(0, 120) };
+  if (typeof a.email === "string") out.email = a.email.slice(0, 320);
   if (typeof a.color === "string") out.color = a.color.slice(0, 40);
   if (typeof a.avatar === "string") out.avatar = a.avatar.slice(0, 2000);
   return out;
@@ -310,7 +311,9 @@ export function createPokeHandler(rawConfig: PokeServerConfig): PokeHandlerResul
     } catch (err) {
       const status = (err as { status?: number })?.status ?? 500;
       if (status >= 500) console.error("[poke]", err);
-      return json(status, { error: String((err as Error)?.message ?? err) });
+      // Errors carry the CORS headers too — without them a browser reports a
+      // CORS failure and the real status (401, 500, ...) is invisible.
+      return json(status, { error: String((err as Error)?.message ?? err) }, corsHeaders(req));
     }
   };
 

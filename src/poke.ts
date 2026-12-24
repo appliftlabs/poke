@@ -31,7 +31,9 @@ export interface PokeConfig {
    * is shown to everyone else, exactly like a host-provided one.
    *
    * Pass it when your app already knows who the user is (they're logged in).
-   * You can also pass a partial `{ name }` to pre-fill the prompt.
+   * You can also pass a partial `{ name }` to pre-fill the prompt. And if the
+   * app only learns who is signed in after init, call
+   * `poke.setUser({ id, name, email, avatar })` whenever that changes.
    */
   user?: PokeUser | { name: string };
 
@@ -58,6 +60,17 @@ export interface PokeConfig {
 
   /** Start with the UI mounted. Default true. */
   autoMount?: boolean;
+
+  /**
+   * Start collapsed to a small circular launcher button (bottom-right, with a
+   * badge counting open comments on this page) instead of the full toolbar
+   * pill. Clicking the launcher expands the toolbar, and its collapse button
+   * shrinks back to the launcher. While collapsed, opening a pin, the sidebar,
+   * or the name prompt expands the toolbar temporarily; closing it returns
+   * to the launcher. Pins stay visible either way. Default false — the
+   * toolbar pill is shown as soon as the overlay mounts.
+   */
+  startCollapsed?: boolean;
 
   /**
    * Whether Poke should run at all.
@@ -91,6 +104,17 @@ export interface PokeInstance {
    * supplied a complete user.
    */
   identity: LocalIdentity | null;
+  /**
+   * Replace the current author, in real time. The host app may not know who
+   * is signed in when Poke initialises (session still loading, sign-in
+   * happening later, profile edited): call this whenever that changes and
+   * new comments are attributed to the new user, with no name prompt in
+   * between. Pass `null` when the signed-in user goes away (sign-out) to
+   * fall back to the browser-local identity (created on demand if the host
+   * supplied a complete user at init), name prompt included. Existing
+   * comments keep their original author.
+   */
+  setUser(user: PokeUser | null): void;
   /** Render the overlay if it isn't already. */
   mount(): void;
   /** Remove the overlay (comments stay in storage). */
@@ -167,6 +191,7 @@ function disabledInstance(): PokeInstance {
       user: { id: "poke-disabled", name: "" },
     }),
     identity: null,
+    setUser: noop,
     mount: noop,
     unmount: noop,
     destroy: async () => {},
@@ -221,6 +246,7 @@ export function init(config: PokeConfig = {}): PokeInstance {
     if (!handle) {
       handle = mountUI(store, {
         identity,
+        ...(config.startCollapsed ? { startCollapsed: true } : {}),
         ...(config.onNavigate ? { onNavigate: config.onNavigate } : {}),
       });
     }
@@ -244,7 +270,28 @@ export function init(config: PokeConfig = {}): PokeInstance {
 
   return {
     store,
-    identity,
+    // A getter, not a snapshot: setUser(null) may create the identity
+    // after init, and readers must see that happen.
+    get identity() {
+      return identity;
+    },
+    setUser(user) {
+      if (user) {
+        store.setUser(user);
+        return;
+      }
+      // Sign-out: fall back to the browser-local identity, creating it on
+      // demand when the host supplied a complete user at init. A mounted
+      // overlay remounts so the name prompt that identity drives comes
+      // back; an unmounted one picks the identity up when it mounts.
+      identity ??= new LocalIdentity();
+      store.setUser(identity.user);
+      if (handle) {
+        handle.unmount();
+        handle = null;
+        mount();
+      }
+    },
     mount,
     unmount,
     async destroy() {

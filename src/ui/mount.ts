@@ -21,6 +21,8 @@ export interface MountOptions {
   identity?: LocalIdentity | null;
   /** Route to another page when a cross-page comment is selected. */
   onNavigate?: (pageId: string) => void;
+  /** Start as the small launcher button instead of the full toolbar pill. */
+  startCollapsed?: boolean;
 }
 
 export function mountUI(store: CommentStore, options: MountOptions = {}): MountHandle {
@@ -67,6 +69,7 @@ export function mountUI(store: CommentStore, options: MountOptions = {}): MountH
       store,
       hostEl: host,
       identity: options.identity ?? null,
+      ...(options.startCollapsed ? { startCollapsed: true } : {}),
       ...(options.onNavigate ? { onNavigate: options.onNavigate } : {}),
     }),
     mountPoint,

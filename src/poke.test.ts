@@ -27,6 +27,61 @@ describe("init", () => {
     expect(poke.store.user).toEqual({ id: "u1", name: "Ada" });
   });
 
+  it("accepts a real-time user update after starting anonymous, then clears it on sign-out", async () => {
+    const poke = init({ pageId: "p1" }); // no user yet — app has not learned who is signed in
+    await poke.store.start();
+    poke.mount();
+
+    const shadow = document.getElementById("poke-overlay-host")!.shadowRoot!;
+    expect(shadow.querySelector(".poke-toolbar")?.textContent).toContain(
+      "Set your name",
+    );
+
+    poke.setUser({ id: "u1", name: "Ada", email: "ada@example.com" });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(poke.store.user).toEqual({
+      id: "u1",
+      name: "Ada",
+      email: "ada@example.com",
+    });
+    // The anonymous name prompt steps aside for the host-supplied user.
+    expect(shadow.querySelector(".poke-toolbar")?.textContent).not.toContain(
+      "Set your name",
+    );
+
+    // Profile edits flow through the same call, in place.
+    poke.setUser({ ...poke.store.user, name: "Ada Lovelace" });
+    expect(poke.store.user.name).toBe("Ada Lovelace");
+
+    // Sign-out hands authorship back to the browser-local identity.
+    poke.setUser(null);
+    expect(poke.store.user.id).toBe(poke.identity!.id);
+
+    await poke.destroy();
+  });
+
+  it("creates the browser-local identity on sign-out when init started signed-in", async () => {
+    const poke = init({
+      user: { id: "u1", name: "Ada", email: "ada@example.com" },
+      pageId: "p1",
+    });
+    expect(poke.identity).toBeNull();
+    await poke.store.start();
+    poke.mount();
+
+    poke.setUser(null);
+    await new Promise((r) => setTimeout(r, 20));
+
+    expect(poke.identity).not.toBeNull();
+    expect(poke.store.user.id).toBe(poke.identity!.id);
+    const shadow = document.getElementById("poke-overlay-host")!.shadowRoot!;
+    expect(shadow.querySelector(".poke-toolbar")?.textContent).toContain(
+      "Set your name",
+    );
+
+    await poke.destroy();
+  });
+
   it("seeds the local identity name from a partial user", () => {
     const poke = init({ user: { name: "Sam" } });
     expect(poke.identity).not.toBeNull();
@@ -48,6 +103,103 @@ describe("init", () => {
 
     await poke.destroy();
     expect(document.getElementById("poke-overlay-host")).toBeNull();
+  });
+
+  it("starts as a small launcher when startCollapsed is set, and expands on click", async () => {
+    const poke = init({
+      user: { id: "u1", name: "Ada" },
+      pageId: "p1",
+      startCollapsed: true,
+    });
+    await poke.store.start();
+    poke.mount();
+
+    const shadow = document.getElementById("poke-overlay-host")!.shadowRoot!;
+    const launcher = shadow.querySelector<HTMLButtonElement>(".poke-launcher");
+    expect(launcher).not.toBeNull();
+    expect(shadow.querySelector(".poke-toolbar")).toBeNull();
+    // No open comments yet, so no count badge on the launcher.
+    expect(shadow.querySelector(".poke-launcher__badge")).toBeNull();
+
+    launcher!.click();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(shadow.querySelector(".poke-toolbar")?.textContent).toContain("Comment");
+    expect(shadow.querySelector(".poke-launcher")).toBeNull();
+
+    // The collapse button shrinks back to the launcher.
+    shadow.querySelector<HTMLButtonElement>(".poke-collapse")!.click();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(shadow.querySelector(".poke-launcher")).not.toBeNull();
+    expect(shadow.querySelector(".poke-toolbar")).toBeNull();
+
+    await poke.destroy();
+  });
+
+  it("lets the launcher be dragged, persists the spot, and does not expand on drag-release", async () => {
+    const poke = init({
+      user: { id: "u1", name: "Ada", email: "ada@example.com" },
+      pageId: "p1",
+      startCollapsed: true,
+    });
+    await poke.store.start();
+    poke.mount();
+
+    const shadow = document.getElementById("poke-overlay-host")!.shadowRoot!;
+    const launcher = shadow.querySelector<HTMLButtonElement>(".poke-launcher")!;
+    const pointer = (type: string, x: number, y: number) =>
+      launcher.dispatchEvent(
+        new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y }),
+      );
+
+    pointer("pointerdown", 10, 10);
+    pointer("pointermove", 110, 90);
+    pointer("pointerup", 110, 90);
+    launcher.click(); // the click that follows a drag-release
+    await new Promise((r) => setTimeout(r, 20));
+
+    expect(shadow.querySelector(".poke-toolbar")).toBeNull();
+    expect(launcher.style.left).toBe("100px");
+    expect(launcher.style.top).toBe("80px");
+    expect(window.localStorage.getItem("poke:launcher-position")).toBe(
+      JSON.stringify({ x: 100, y: 80 }),
+    );
+
+    // A fresh instance in the same browser starts where the launcher was left.
+    await poke.destroy();
+    const again = init({
+      user: { id: "u1", name: "Ada" },
+      pageId: "p1",
+      startCollapsed: true,
+    });
+    await again.store.start();
+    again.mount();
+    const restored = document
+      .getElementById("poke-overlay-host")!
+      .shadowRoot!.querySelector<HTMLButtonElement>(".poke-launcher")!;
+    expect(restored.style.left).toBe("100px");
+    expect(restored.style.top).toBe("80px");
+
+    // Dragged to the left edge, the expanded toolbar must stay on screen:
+    // at jsdom's 1024px width its right offset clamps to 1024 - 360.
+    const dragRestored = (type: string, x: number, y: number) =>
+      restored.dispatchEvent(
+        new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y }),
+      );
+    dragRestored("pointerdown", 100, 80);
+    dragRestored("pointermove", 0, 0);
+    dragRestored("pointerup", 0, 0);
+    restored.click(); // drag-release click, suppressed
+    restored.click(); // genuine click expands
+    await new Promise((r) => setTimeout(r, 20));
+    const toolbar = document
+      .getElementById("poke-overlay-host")!
+      .shadowRoot!.querySelector<HTMLElement>(".poke-toolbar");
+    expect(toolbar).not.toBeNull();
+    expect(toolbar!.style.right).toBe(
+      `${Math.max(window.innerWidth - 360, 8)}px`,
+    );
+
+    await again.destroy();
   });
 
   it("defaults pageId to the current pathname", async () => {

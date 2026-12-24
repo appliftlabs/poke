@@ -50,11 +50,73 @@ export const CSS = /* css */ `
     align-items: center;
     gap: 4px;
     padding: 6px;
+    max-width: calc(100vw - 16px);
     background: #ffffff;
     border: 1px solid #e4e7eb;
     border-radius: 999px;
     box-shadow: 0 6px 24px rgba(15, 23, 42, 0.16);
     pointer-events: auto;
+  }
+  /* Expanded from the launcher: anchored to the same corner the launcher
+     sits in, so the pill grows out of the button instead of jumping to the
+     middle of the screen. */
+  .poke-toolbar--corner {
+    left: auto;
+    right: 16px;
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+    transform: none;
+    max-width: calc(100vw - 24px);
+  }
+  .poke-collapse {
+    flex: none;
+    font-size: 14px;
+    color: #64748b;
+  }
+
+  /* ---- launcher (collapsed idle state) ---- */
+  .poke-launcher {
+    position: absolute;
+    right: 16px;
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    border: 1px solid #e4e7eb;
+    background: #ffffff;
+    color: #1f2933;
+    box-shadow: 0 6px 24px rgba(15, 23, 42, 0.16);
+    cursor: grab;
+    pointer-events: auto;
+    /* Dragging the launcher must not scroll the page underneath it. */
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .poke-launcher:active {
+    cursor: grabbing;
+  }
+  .poke-launcher:hover {
+    background: #f8fafc;
+  }
+  .poke-launcher__badge {
+    position: absolute;
+    top: -4px;
+    right: -4px;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    display: grid;
+    place-items: center;
+    border-radius: 999px;
+    border: 2px solid #ffffff;
+    background: #2563eb;
+    color: #ffffff;
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 1;
   }
   .poke-btn {
     appearance: none;
@@ -87,6 +149,19 @@ export const CSS = /* css */ `
     font-size: 12px;
     color: #64748b;
     padding: 0 8px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* On a phone the expanded pill has no room for the count text — the open
+     count is still shown as the launcher badge when collapsed. */
+  @media (max-width: 480px) {
+    .poke-toolbar--corner .poke-count {
+      display: none;
+    }
+    .poke-toolbar--corner .poke-btn {
+      padding: 8px 10px;
+    }
   }
 
   /* ---- pins ---- */
@@ -228,13 +303,20 @@ export const CSS = /* css */ `
     display: flex;
     align-items: center;
     gap: 6px;
+    min-width: 0;
     font-size: 12px;
     color: #64748b;
     padding: 0 6px;
     border-left: 1px solid #e4e7eb;
     margin-left: 2px;
   }
+  .poke-identity span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   .poke-identity button {
+    white-space: nowrap;
     appearance: none;
     border: none;
     background: transparent;
